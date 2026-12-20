@@ -1,0 +1,5 @@
+QUOTE   25 mock USDC | worker 24.875 | fee 0.125
+POST    #1 Open | 25 escrowed | worker found one open task
+CLAIM   #1 Assigned | worker confirmed
+SUBMIT  #1 Submitted | result [3,1,2] verified before release
+ACCEPT  #1 Accepted | worker +24.875 | treasury +0.125 | escrow 0
