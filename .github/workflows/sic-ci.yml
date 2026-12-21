@@ -1,0 +1,153 @@
+name: SIC Integration CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sic-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+
+    if: github.repository == '0mnipresence/nctl-sic-langchain' && github.ref == 'refs/heads/main'
+
+    runs-on: ${{ matrix.os }}
+
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+        node:
+          - '24'
+          - '26'
+
+    env:
+      CI: 'true'
+      SIC_MAINNET: ''
+      SIC_PRIVATE_KEY: ''
+      SIC_RPC_URL: ''
+      NPM_CONFIG_AUDIT: 'false'
+      NPM_CONFIG_FUND: 'false'
+
+    steps:
+      - name: Checkout verified repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Configure Node.js
+        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+
+      - name: Display runtime versions
+        run: |
+          node --version
+          npm --version
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --include=optional --no-audit --no-fund
+
+      - name: Run integration and safety tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $output = & node --test --test-reporter=tap --test-concurrency=1 test.mjs safety.test.mjs
+          $code = $LASTEXITCODE
+
+          $output | Write-Output
+
+          if ($code -ne 0) {
+              throw "Test execution failed."
+          }
+
+          $text = $output -join "`n"
+
+          $counts = @{ tests='11'; pass='11'; fail='0'; cancelled='0'; skipped='0'; todo='0' }
+          $lines = $text -split '\r?\n'
+          foreach ($key in $counts.Keys) {
+              $rows = @($lines | Where-Object { $_ -match "^\s*#\s*$key\b" })
+              if ($rows.Count -ne 1 -or $rows[0].Trim() -cne "# $key $($counts[$key])") {
+                  throw "Invalid or duplicate TAP summary for $key"
+              }
+          }
+
+          $expectedNames = @(
+              'accept canonical loopback URLs on chain 31337'
+              'reject external RPC, credentials, lookalikes and non-local chains'
+              'isolate roles, settle once, reject early refund and allow expired refund'
+              'reject Base mainnet regardless of local URL'
+              'reject external RPC before client initialization'
+              'reject invalid keys without exposing supplied values'
+              'read-only tools do not expose write operations'
+              'read-only operations do not advance blockchain state'
+              'reader role cannot enable writes'
+              'disposable keys absent from tool metadata and quote output'
+              'oversized payment rejected without changing block height'
+          )
+          $tap = $text -split '\r?\n'
+          $plans = @($tap | Where-Object { $_ -match '^\s*\d+\.\.' })
+          if ($plans.Count -ne 1 -or $plans[0] -cne '1..11') { throw 'TAP: plan' }
+          $seen = @()
+          foreach ($line in $tap) {
+              if ($line -match '^\s*(not\s+ok\b|Bail out!)') { throw 'TAP: failure' }
+              if ($line -notmatch '^\s*ok\b') { continue }
+              if ($line -cnotmatch '^ok ([1-9][0-9]*) - (.+)$') { throw 'TAP: format' }
+              $name = $Matches[2]
+              if ($Matches[1] -cne [string]($seen.Count + 1)) { throw 'TAP: number' }
+              if ($name -cnotin $expectedNames -or $name -cin $seen) { throw 'TAP: identity' }
+              $seen += $name
+          }
+          if ($seen.Count -ne 11) { throw 'TAP: count' }
+          Write-Output "All 11 test groups passed."
+
+      - name: Verify local escrow demonstration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $output = & node demo.mjs --local-writes
+          $code = $LASTEXITCODE
+
+          if ($code -ne 0) {
+              throw "Local escrow demonstration failed."
+          }
+
+          $actual = ($output -join "`n").Trim()
+
+          $expected = (
+              Get-Content -LiteralPath "OUTPUT.txt" -Raw
+          ).Replace("`r`n","`n").Trim()
+
+          if ([string]::IsNullOrWhiteSpace($expected)) {
+              throw "Expected demonstration output missing."
+          }
+
+          if ($actual -cne $expected) {
+              throw "Demonstration output differs from reference."
+          }
+
+          if ($actual -notmatch 'worker \+24\.875 \| treasury \+0\.125 \| escrow 0') {
+              throw "Expected mock settlement missing."
+          }
+
+          Write-Output "Local mock settlement verified."
+          Write-Output "Worker received 24.875 mock USDC."
+          Write-Output "Treasury received 0.125 mock USDC."
+          Write-Output "Remaining escrow is zero."
+
+      - name: Verify tracked files remain unchanged
+        run: git diff --exit-code HEAD --
