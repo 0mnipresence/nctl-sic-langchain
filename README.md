@@ -30,6 +30,43 @@ Import `sicTools` from `./tools.mjs`. Calling `await sicTools({rpcUrl,escrow,usd
 
 Use only in an isolated test environment. The adapter rejects non-loopback URLs and chains other than 31337, including Base even if a mainnet flag is present. It never takes a key as agent tool input. Errors do not trigger application-level retries. This example does not implement production custody, real payments or autonomous approval of arbitrary work.
 
+
+## Verified safety tests
+
+Run all 11 automated test groups with:
+
+    npm test
+
+The expanded suite covers:
+
+- Canonical loopback RPC validation and external RPC rejection.
+- Rejection of Base mainnet and other non-local chains.
+- Explicit boolean authorization for local writes.
+- Poster, worker and reader role isolation.
+- Invalid test key rejection without exposing supplied values.
+- Disposable key absence from tested tool metadata and quote output.
+- Read-only operations preserving local block height.
+- Oversized payment rejection without advancing block height.
+- Incorrect payment token rejection.
+- Repeated claim, submission and acceptance rejection.
+- Escrow settlement, premature refund rejection and expired refunds.
+
+Verified on Windows x64 with Node.js 26.15.1:
+11 test groups passed, zero failed, zero skipped.
+
+The complete escrow demonstration was also reproduced successfully.
+The worker received 24.875 mock USDC, the treasury received
+0.125 mock USDC, and outstanding escrow returned to zero.
+
+
+SDK client initialization errors are also sanitized by the adapter.
+The forced SDK initialization failure path has not been directly
+exercised by this test suite.
+
+These are local integration tests, not a production security audit.
+No real funds, external wallets or mainnet transactions were used.
+The adapter intentionally refuses mainnet even when explicitly enabled.
+
 ## License
 
 MIT. The three unchanged contracts in contracts/ come from the SIC SDK 0.1.0 source revision linked above. Their original MIT notice is in LICENSE-SIC. OpenZeppelin Contracts 5.3.0 is installed separately.

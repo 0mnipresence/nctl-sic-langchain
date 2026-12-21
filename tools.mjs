@@ -44,7 +44,17 @@ export async function sicTools({rpcUrl,escrow,usdc,role='reader',writes=false,te
     return (await reader.listTasks()).filter(t=>t.statusName==='Open');
   });
   if(writes!==true || role==='reader') return tools;
-  const client=await createSicClient({...opts,privateKey:testKey});
+  if(typeof testKey!=='string' ||
+     !/^0x[0-9a-fA-F]{64}$/.test(testKey) ||
+     /^0x0{64}$/.test(testKey))
+    throw Error('A valid disposable local test key is required');
+
+  let client;
+  try {
+    client=await createSicClient({...opts,privateKey:testKey});
+  } catch {
+    throw Error('Local SIC client initialization failed');
+  }
   localOnly(rpcUrl,client.chainId);
   if(role==='poster') {
     add('post','Post a task with a one-hour deadline, mock units only',job,

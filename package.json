@@ -9,7 +9,7 @@
  },
  "scripts": {
   "demo": "node demo.mjs",
-  "test": "node --test test.mjs"
+  "test": "node --test --test-concurrency=1 test.mjs safety.test.mjs"
  },
  "dependencies": {
   "@langchain/core": "1.5.6",
